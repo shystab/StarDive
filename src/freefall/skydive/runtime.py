@@ -29,7 +29,9 @@ from .vision import (
 )
 
 
-_UI_ACTIONS_REQUIRING_FRESH_FRAME = frozenset({"click", "double_click", "type", "key"})
+_UI_ACTIONS_REQUIRING_FRESH_FRAME = frozenset(
+    {"click", "double_click", "right_click", "drag", "scroll", "open", "type", "key"}
+)
 
 
 @dataclass

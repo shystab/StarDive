@@ -893,7 +893,19 @@ def test_runtime_replans_before_accepting_more_input(command):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("action", ["click 500 500", "double_click 500 500", "type draft", "key Enter"])
+@pytest.mark.parametrize(
+    "action",
+    [
+        "click 500 500",
+        "double_click 500 500",
+        "right_click 500 500",
+        "drag 100 200 500 600",
+        "scroll 500 500 0 -300",
+        "open Notes",
+        "type draft",
+        "key Enter",
+    ],
+)
 def test_runtime_defers_done_until_ui_action_has_new_frame(action):
     async def run():
         env = _FakeEnv()
@@ -902,7 +914,7 @@ def test_runtime_defers_done_until_ui_action_has_new_frame(action):
         result = await rt.run_episode(user_text="perform the action")
 
         verb = action.split()[0]
-        point = (500, 500) if verb in ("click", "double_click") else (None, None)
+        point = (500, 500) if verb in ("click", "double_click", "right_click") else (None, None)
         assert env.executed == [(verb, *point)]
         assert [step.frame_seq for step in result.steps] == [1, 2]
         assert result.steps[0].receipts[-1].status == "deferred_new_frame"
