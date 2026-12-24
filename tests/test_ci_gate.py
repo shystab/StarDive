@@ -432,3 +432,35 @@ def test_python_shards_decode_utf8_child_output(tmp_path, monkeypatch):
     assert "中文输出🚀" in proc.stdout
     assert "中文断言🚀" in proc.stdout
     assert "1 failed" in runner._summary(proc.stdout)
+
+
+def test_python_shards_resolve_output_paths_from_the_callers_cwd(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    runner = load_script("run_python_tests")
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "tests/test_one.py").touch()
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.setattr(runner, "ROOT", repo)
+    monkeypatch.chdir(caller)
+
+    def shard(idx, files, **kwargs):
+        basetemp_root = kwargs["basetemp_root"]
+        coverage_dir = kwargs["coverage_dir"]
+        assert basetemp_root.is_absolute() and basetemp_root.parent == caller
+        assert coverage_dir.is_absolute() and coverage_dir.parent == caller
+        coverage_dir.mkdir(parents=True, exist_ok=True)
+        (coverage_dir / ".coverage.shard1").write_bytes(b"data")
+        return idx, 0.0, subprocess.CompletedProcess([], 0, "1 passed", "")
+
+    monkeypatch.setattr(runner, "_run_shard", shard)
+    monkeypatch.setattr(
+        runner.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0),
+    )
+
+    assert runner.main(["--coverage", "--basetemp", "rel-base", "--coverage-dir", "rel-cov"]) == 0
+    assert (caller / "rel-cov/.coverage").read_bytes() == b"data"

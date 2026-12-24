@@ -128,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--coverage-dir", type=Path, default=ROOT / ".scratch" / "coverage")
     args = ap.parse_args(argv)
 
+    args.basetemp = args.basetemp.resolve()
+    args.coverage_dir = args.coverage_dir.resolve()
     tests_dir = args.tests_dir.resolve()
     if not tests_dir.is_relative_to(ROOT):
         ap.error("--tests-dir must be inside the checkout")
