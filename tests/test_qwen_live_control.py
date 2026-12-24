@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 
 import pytest
 
@@ -789,6 +790,9 @@ def test_voice_correction_prepares_only_the_connection(without_local_asr, monkey
             if not agent._closed:
                 await agent.close()
 
+    if case == "takeover":
+        # Adjacent interrupts can share one coarse clock tick (Windows GetTickCount64).
+        monkeypatch.setattr(time, "monotonic", lambda: 1234.5)
     asyncio.run(run())
 
 

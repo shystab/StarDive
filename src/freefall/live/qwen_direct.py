@@ -372,6 +372,7 @@ class QwenDirectLiveAgent:
         self._starting_speech: int | None = None
         self._cancel_event = asyncio.Event()
         self._last_interrupt_ts: float = 0.0
+        self._interrupt_seq: int = 0
         self._interrupt_reason: str = "nack"
         self._speech_authority: _TurnAuthority | None = None
         self._latest_frame: Frame | None = None
@@ -691,13 +692,14 @@ class QwenDirectLiveAgent:
     def _interrupt_for_voice(self, stop: bool = False) -> None:
         self.stats["barge_ins"] += 1
         self._last_interrupt_ts = time.monotonic()
+        self._interrupt_seq += 1
         self._interrupt_reason = "voice_barge_in"
         self._discard_queued_turns("superseded")
         self._discard_pending_audio()
         self._cancel_event.set()
         if self._active_turn is not None and not self._active_turn.done():
             self._active_turn.cancel()
-        self._queue.put_nowait(("barge_in", (self._last_interrupt_ts, stop)))
+        self._queue.put_nowait(("barge_in", (self._last_interrupt_ts, stop, self._interrupt_seq)))
         if self.flywheel is not None:
             self.flywheel.record_event("barge_in", {"reason": "voice_barge_in"}, ts=self._last_interrupt_ts)
 
@@ -833,6 +835,7 @@ class QwenDirectLiveAgent:
 
     def cancel_tools(self) -> list[asyncio.Task]:
         self._last_interrupt_ts = time.monotonic()
+        self._interrupt_seq += 1
         self._interrupt_reason = "cancel_tools"
         self._wake_when_settled = False
         self._discard_pending_audio()
@@ -877,7 +880,7 @@ class QwenDirectLiveAgent:
                 await self.adapter.close()
 
     async def _loop(self) -> None:
-        interrupted_at = None
+        interrupted_seq = None
         stop = False
         while not self._closed:
             await self.wait_for_speech()
@@ -885,7 +888,7 @@ class QwenDirectLiveAgent:
             if kind == "shutdown":
                 break
             if kind == "barge_in":
-                interrupted_at, stop = payload
+                _, stop, interrupted_seq = payload
                 if self.stream_audio_live and isinstance(self.adapter, QwenRealtimeAdapter):
                     # Reuse the cancellable turn slot. Never race the previous
                     # close, an audio append, or a turn on a half-open socket.
@@ -920,14 +923,14 @@ class QwenDirectLiveAgent:
                     self._active_turn.cancel()
                     await asyncio.gather(self._active_turn, return_exceptions=True)
                 self._cancel_event.clear()
-                interrupted = interrupted_at == self._last_interrupt_ts
+                interrupted = interrupted_seq is not None and interrupted_seq == self._interrupt_seq
                 barge_note = (
                     "[VOICE BARGE-IN: Check the new audio. Do not act on noise, fillers or a stop. "
                     "Never repeat a previous action with an unknown result.]"
                     if interrupted
                     else ""
                 )
-                interrupted_at = None
+                interrupted_seq = None
                 self._busy = True
                 self._starting_speech = speech
                 self._active_turn = asyncio.create_task(
