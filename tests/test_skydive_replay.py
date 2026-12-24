@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import stat
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -54,7 +57,7 @@ def test_replay(episode, capsys, monkeypatch):
 
 
 @pytest.mark.parametrize("damage", ["duplicate", "wrong_seq", "redirect", "lost", "view", "audio", "symlink"])
-def test_replay_checks_pinned_evidence_before_reporting_success(tmp_path, capsys, damage):
+def test_replay_checks_pinned_evidence_before_reporting_success(tmp_path, capsys, monkeypatch, damage):
     async def record():
         rec = FlywheelRecorder(tmp_path)
         rec.record_audio(1, bytes(640))
@@ -86,7 +89,20 @@ def test_replay_checks_pinned_evidence_before_reporting_success(tmp_path, capsys
     elif damage == "symlink":
         image = directory / last["payload"]["file"]
         image.unlink()
-        image.symlink_to(directory / first["payload"]["file"])
+        try:
+            image.symlink_to(directory / first["payload"]["file"])
+        except OSError as exc:
+            if sys.platform != "win32" or getattr(exc, "winerror", None) != 1314:
+                raise
+            image.write_bytes(b"result")
+            lstat = type(image).lstat
+
+            def fake_lstat(path, *args, **kwargs):
+                if path == image:
+                    return SimpleNamespace(st_mode=stat.S_IFLNK, st_size=len(b"result"))
+                return lstat(path, *args, **kwargs)
+
+            monkeypatch.setattr(type(image), "lstat", fake_lstat)
     else:
         (directory / "audio.wav").write_bytes(bytes(64))
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
